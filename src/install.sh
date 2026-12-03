@@ -4,7 +4,7 @@ set -eu
 ROOT="/mnt/server"
 PROFILE_ROOT="${ROOT}/servers"
 DEFAULT_DIR="${PROFILE_ROOT}/default"
-USER_AGENT="Pterodactyl-Multi-Profile/2.2.1 (https://github.com/kosmos-s/pterodactyl-minecraft-multi-profile-manager-ko)"
+USER_AGENT="Pterodactyl-Multi-Profile/2.2.2 (https://github.com/kosmos-s/pterodactyl-minecraft-multi-profile-manager-ko)"
 
 mkdir -p "$DEFAULT_DIR" "${ROOT}/profile-backups" "${ROOT}/.multi-profile-state" "${ROOT}/.multijava"
 
@@ -31,27 +31,7 @@ SCRIPT_MEMORY_MODE=manager
 BACKUP_EXCLUDE_LOGS=true
 PROFILE_EXAMPLE
 
-if [ ! -f "${DEFAULT_DIR}/profile.conf" ]; then
-    cat > "${DEFAULT_DIR}/profile.conf" <<'DEFAULT_PROFILE'
-NAME=Default Paper
-SERVER_TYPE=paper
-MINECRAFT_VERSION=auto
-JAVA_VERSION=auto
-LAUNCH_MODE=jar
-SERVER_JAR=server.jar
-SERVER_SCRIPT=run.sh
-JAVA_ARGS=
-XMS_MB=128
-MEMORY_PERCENT=95
-SCRIPT_MEMORY_MODE=manager
-# Uncomment to override the Startup backup defaults for this profile.
-# BACKUP_ON_SWITCH=true
-# BACKUP_KEEP=5
-BACKUP_EXCLUDE_LOGS=true
-DEFAULT_PROFILE
-fi
-
-if ! find "$DEFAULT_DIR" -maxdepth 1 -type f -name '*.jar' | grep -q .; then
+if [ -z "$(ls -A "$DEFAULT_DIR")" ]; then
     PROJECT="paper"
     DOWNLOAD_SHA256=""
     if [ -n "${DL_PATH:-}" ]; then
@@ -115,7 +95,43 @@ if ! find "$DEFAULT_DIR" -maxdepth 1 -type f -name '*.jar' | grep -q .; then
     fi
     mv "$TEMP_JAR" "${DEFAULT_DIR}/server.jar"
     trap - EXIT HUP INT TERM
+    cat > "${DEFAULT_DIR}/profile.conf" <<'DEFAULT_PROFILE'
+NAME=Default Paper
+SERVER_TYPE=paper
+MINECRAFT_VERSION=auto
+JAVA_VERSION=auto
+LAUNCH_MODE=jar
+SERVER_JAR=server.jar
+SERVER_SCRIPT=run.sh
+JAVA_ARGS=
+XMS_MB=128
+MEMORY_PERCENT=95
+SCRIPT_MEMORY_MODE=manager
+# Uncomment to override the Startup backup defaults for this profile.
+# BACKUP_ON_SWITCH=true
+# BACKUP_KEEP=5
+BACKUP_EXCLUDE_LOGS=true
+DEFAULT_PROFILE
     if [ "$FOUND_VERSION" != "custom" ] && [ -n "$FOUND_VERSION" ]; then sed -i "s/^MINECRAFT_VERSION=.*/MINECRAFT_VERSION=${FOUND_VERSION}/" "${DEFAULT_DIR}/profile.conf"; fi
+else
+    echo "[Installer] Preserving existing default profile."
+    if [ -f "$DEFAULT_DIR/profile.conf" ]; then
+        read_key() {
+            sed -n "s/^$1=//p" "$DEFAULT_DIR/profile.conf" | tail -n 1 | tr -d '\r' | sed "s/^\"\(.*\)\"$/\1/;s/^'\(.*\)'$/\1/"
+        }
+        mode="$(read_key LAUNCH_MODE)"
+        script="$(read_key SERVER_SCRIPT)"
+        jar="$(read_key SERVER_JAR)"
+        case "${mode:-auto}" in
+            script) target="${script:-run.sh}" ;;
+            auto) if [ -f "$DEFAULT_DIR/${script:-run.sh}" ]; then target="${script:-run.sh}"; else target="$jar"; fi ;;
+            *) target="$jar" ;;
+        esac
+        case "$target" in
+            ''|auto) ;;
+            *) [ -f "$DEFAULT_DIR/$target" ] || { echo "[Installer] Existing default profile is missing $target. Restore its configured target." >&2; exit 1; } ;;
+        esac
+    fi
 fi
 
 if [ ! -f "${DEFAULT_DIR}/server.properties" ]; then
@@ -128,6 +144,6 @@ enable-query=false
 PROPERTIES
 fi
 
-echo "[Installer] Multi-Profile Manager v2.2.1 installed."
+echo "[Installer] Multi-Profile Manager v2.2.2 installed."
 echo "[Installer] Default profile: /home/container/servers/default"
 echo "[Installer] Change only SERVER_PROFILE in Startup to switch profiles."

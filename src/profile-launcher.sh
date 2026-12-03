@@ -1,7 +1,7 @@
 #!/bin/sh
 set -eu
 
-# Pterodactyl Minecraft Multi-Profile Manager v2.2.1
+# Pterodactyl Minecraft Multi-Profile Manager v2.2.2
 # One Pterodactyl server + one allocation, many stored Minecraft profiles.
 
 CONTAINER_ROOT="${CONTAINER_ROOT:-/home/container}"
@@ -63,6 +63,7 @@ reset_profile_config() {
     CFG_LAUNCH_MODE="auto"
     CFG_SERVER_JAR="auto"
     CFG_SERVER_SCRIPT="run.sh"
+    CFG_SCRIPT_SHELL=auto
     CFG_JAVA_ARGS=""
     CFG_XMS_MB="128"
     CFG_MEMORY_PERCENT="95"
@@ -97,6 +98,7 @@ load_profile_config() {
             JAVA_VERSION) CFG_JAVA_VERSION="$value" ;;
             LAUNCH_MODE) CFG_LAUNCH_MODE="$value" ;;
             SERVER_JAR) CFG_SERVER_JAR="$value" ;;
+            SERVER_SCRIPT_SHELL) CFG_SCRIPT_SHELL="$value" ;;
             SERVER_SCRIPT) CFG_SERVER_SCRIPT="$value" ;;
             JAVA_ARGS) CFG_JAVA_ARGS="$value" ;;
             XMS_MB) CFG_XMS_MB="$value" ;;
@@ -166,6 +168,7 @@ set_property() {
     if grep -qE "^${key}=" "$file" 2>/dev/null; then
         sed -i "s|^${key}=.*|${key}=${value}|" "$file"
     else
+        if [ -s "$file" ] && [ -n "$(tail -c 1 "$file")" ]; then printf '\n' >> "$file"; fi
         printf '%s=%s\n' "$key" "$value" >> "$file"
     fi
 }
@@ -199,6 +202,14 @@ detect_server_type_from_logs() {
 
 detect_server_type() {
     if [ "$CFG_SERVER_TYPE" != "auto" ]; then DETECTED_SERVER_TYPE="$CFG_SERVER_TYPE"; return 0; fi
+    if [ "$CFG_SERVER_JAR" = auto ] && [ "$CFG_LAUNCH_MODE" != script ]; then
+        count=0
+        for candidate in ./paper*.jar ./purpur*.jar ./folia*.jar ./spigot*.jar ./craftbukkit*.jar ./fabric-server*.jar ./quilt-server*.jar ./mohist*.jar ./magma*.jar ./arclight*.jar ./forge-*.jar ./neoforge-*.jar ./minecraft_server*.jar ./minecraft-server*.jar ./server.jar; do
+            [ -f "$candidate" ] || continue
+            count=$((count + 1))
+        done
+        [ "$count" -le 1 ] || die "Multiple possible server jars. Set SERVER_JAR and SERVER_TYPE in profile.conf."
+    fi
     if [ -f "${CFG_SERVER_SCRIPT:-run.sh}" ]; then
         if [ -d libraries/net/neoforged/neoforge ]; then DETECTED_SERVER_TYPE="neoforge"; return 0; fi
         if [ -d libraries/net/minecraftforge/forge ]; then DETECTED_SERVER_TYPE="forge"; return 0; fi
@@ -356,6 +367,14 @@ detect_minecraft_version() {
         v="$(detect_version_from_jar_metadata "$DETECTED_SERVER_JAR" || true)"
         [ -n "$v" ] || v="$(extract_version_from_text "$DETECTED_SERVER_JAR")"
     fi
+    if [ -z "$v" ] && [ "$DETECTED_LAUNCH_MODE" = script ]; then
+        refs="$(sed -nE 's@.*libraries/net/minecraftforge/forge/([0-9.]+)-[^/ ]+/unix_args\.txt.*@\1@p' "$CFG_SERVER_SCRIPT")"
+        if [ -n "$refs" ]; then
+            v="$(unique_version "$refs")" || die "Multiple script Minecraft versions. Set MINECRAFT_VERSION."
+        elif v="$(detect_version_from_libraries)"; then :; else
+            [ "$?" -ne 2 ] || die "Multiple library Minecraft versions. Set MINECRAFT_VERSION."
+        fi
+    fi
     [ -n "$v" ] || v="$(detect_version_from_logs || true)"
     if [ -z "$v" ]; then
         if v="$(detect_version_from_versions_dir)"; then :; else
@@ -400,8 +419,7 @@ ensure_java() {
     version="$1"; target="${JAVA_ROOT}/temurin-${version}"
     if [ -x "${target}/bin/java" ]; then JAVA_BIN="${target}/bin/java"; JAVA_HOME_SELECTED="$target"; return 0; fi
     if command -v java >/dev/null 2>&1; then
-        current="$(java -version 2>&1 | head -n 1 | sed -E 's/.*version "([0-9]+).*/\1/' || true)"
-        case "$(java -version 2>&1 | head -n 1)" in *'"1.8.'*) current=8 ;; esac
+        current="$(java -version 2>&1 | sed -nE 's/^(openjdk|java) version "(1\.)?([0-9]+).*/\3/p' | head -n 1)"
         if [ "$current" = "$version" ]; then JAVA_BIN="$(command -v java)"; JAVA_HOME_SELECTED="$(dirname "$(dirname "$JAVA_BIN")")"; return 0; fi
     fi
     command -v curl >/dev/null 2>&1 || die "curl is required to download Java automatically."
@@ -411,7 +429,7 @@ ensure_java() {
     tmp="${JAVA_ROOT}/.install-java-${version}-$$"; archive="${tmp}.tar.gz"
     rm -rf "$tmp" "$archive"; mkdir -p "$tmp"
     log "Java ${version} is not cached. Downloading Eclipse Temurin JRE (${arch})..."
-    if ! curl --fail --location --retry 3 --connect-timeout 20 -A "Pterodactyl-Multi-Profile/2.2.1 (local-server-manager)" -o "$archive" "$api"; then rm -rf "$tmp" "$archive"; die "Failed to download Java ${version} from Adoptium."; fi
+    if ! curl --fail --location --retry 3 --connect-timeout 20 -A "Pterodactyl-Multi-Profile/2.2.2 (local-server-manager)" -o "$archive" "$api"; then rm -rf "$tmp" "$archive"; die "Failed to download Java ${version} from Adoptium."; fi
     if ! tar -xzf "$archive" -C "$tmp"; then rm -rf "$tmp" "$archive"; die "Failed to extract Java ${version}."; fi
     found="$(find "$tmp" -type f -path '*/bin/java' | head -n 1 || true)"
     [ -n "$found" ] || { rm -rf "$tmp" "$archive"; die "Downloaded Java archive did not contain bin/java."; }
@@ -437,25 +455,51 @@ backup_profile() {
     case "$keep" in ''|*[!0-9]*) keep=5 ;; esac
     dest="${BACKUP_ROOT}/${profile}"; mkdir -p "$dest"
     stamp="$(date '+%Y%m%d-%H%M%S')-$$"; out="${dest}/${profile}-${stamp}-${reason}.tar.gz"
+    tmp_backup="$(mktemp "$dest/.switch.XXXXXXXX")"
+    out="${out%.tar.gz}-${tmp_backup##*.}.tar.gz"
     log "Backing up previous profile '$profile' -> $out"
     if is_true "$exclude_logs"; then
-        if ! tar -czf "$out" -C "$src" --exclude='./logs' --exclude='./cache' --exclude='./crash-reports' .; then rm -f "$out"; die "Profile backup failed for '$profile'. Refusing to start the next profile."; fi
+        if ! tar -czf "$tmp_backup" -C "$src" --exclude='./logs' --exclude='./cache' --exclude='./crash-reports' .; then rm -f "$tmp_backup"; die "Profile backup failed for '$profile'. Refusing to start the next profile."; fi
     else
-        if ! tar -czf "$out" -C "$src" .; then rm -f "$out"; die "Profile backup failed for '$profile'. Refusing to start the next profile."; fi
+        if ! tar -czf "$tmp_backup" -C "$src" .; then rm -f "$tmp_backup"; die "Profile backup failed for '$profile'. Refusing to start the next profile."; fi
     fi
+    mv "$tmp_backup" "$out"
     if [ "$keep" -eq 0 ]; then return 0; fi
     idx=0
-    for f in $(ls -1t "$dest"/*.tar.gz 2>/dev/null || true); do idx=$((idx + 1)); if [ "$idx" -gt "$keep" ]; then rm -f "$f"; fi; done
+    (cd "$dest" && ls -1t -- "$profile"-????????-??????-*-switch*.tar.gz 2>/dev/null) |
+        while IFS= read -r f; do
+            suffix="${f#"$profile"-}"
+            printf '%s\n' "$suffix" | grep -Eq '^[0-9]{8}-[0-9]{6}-[0-9]+-switch(-[[:alnum:]]{8})?\.tar\.gz$' || continue
+            idx=$((idx + 1))
+            if [ "$idx" -gt "$keep" ]; then rm -f "$dest/$f"; fi
+        done
 }
 
 handle_profile_switch_backup() {
     mkdir -p "$STATE_ROOT"
     state_file="${STATE_ROOT}/last_profile"; previous=""
     [ -f "$state_file" ] && previous="$(cat "$state_file" 2>/dev/null | tr -d '\r\n' || true)"
-    if [ -n "$previous" ] && [ "$previous" != "$PROFILE" ]; then log "Profile switch detected: $previous -> $PROFILE"; backup_profile "$previous" "switch"; fi
+    if [ -n "$previous" ] && [ "$previous" != "$PROFILE" ]; then log "Profile switch detected: $previous -> $PROFILE"; if [ "$(cat "$STATE_ROOT/backed_up" 2>/dev/null || true)" != "$previous" ]; then
+        backup_profile "$previous" "switch"
+        printf '%s\n' "$previous" > "$STATE_ROOT/backed_up"
+    fi; fi
 }
 
-save_active_profile_state() { mkdir -p "$STATE_ROOT"; printf '%s\n' "$PROFILE" > "${STATE_ROOT}/last_profile"; }
+launch_and_track() {
+    printf '%s\n' "$PROFILE" > "$STATE_ROOT/last_attempt"
+    # Keep the server as PID 1 and preserve console stdin. Observe the same
+    # readiness message as the Egg, then pass the remaining output through.
+    export STATE_ROOT PROFILE
+    exec bash -c 'exec "$@" > >(while IFS= read -r line || [[ -n $line ]]; do
+        printf "%s\n" "$line"
+        if [[ $line == *"Done ("* && $line == *"For help"* ]]; then
+            printf "%s\n" "$PROFILE" > "$STATE_ROOT/ready.tmp" &&
+                mv "$STATE_ROOT/ready.tmp" "$STATE_ROOT/last_profile" &&
+                rm -f "$STATE_ROOT/backed_up"
+            exec cat
+        fi
+    done) 2>&1' launcher "$@"
+}
 
 normalize_script_java_args() {
     # HotSpot recognizes quotes but treats backslashes literally; do not use shell escaping.
@@ -503,7 +547,30 @@ detect_server_type
 detect_launch_mode
 SCRIPT_JAVA_ARGS=""
 if [ "$DETECTED_LAUNCH_MODE" = "script" ]; then
+    case "$CFG_SCRIPT_SHELL" in
+        auto) case "$(head -n 1 "$CFG_SERVER_SCRIPT" | tr -d '\r')" in
+            '#!/bin/bash'|'#!/usr/bin/bash'|'#!/usr/bin/env bash') CFG_SCRIPT_SHELL=bash ;;
+            *) CFG_SCRIPT_SHELL=sh ;;
+        esac ;;
+        bash|sh) ;;
+        *) die "SERVER_SCRIPT_SHELL must be auto, sh or bash." ;;
+    esac
+    command -v "$CFG_SCRIPT_SHELL" >/dev/null || die "Missing script interpreter: $CFG_SCRIPT_SHELL"
     SCRIPT_JAVA_ARGS="$(normalize_script_java_args)" || die "Invalid JAVA_ARGS for script mode. Use JVM options here; keep launcher-only options in SERVER_SCRIPT."
+fi
+jar_args=""
+if [ "$DETECTED_LAUNCH_MODE" = jar ]; then
+    jar_args="$(printf '%s\n' "$CFG_JAVA_ARGS" | awk '{
+        for (i=1;i<=length($0);i++) {
+            c=substr($0,i,1)
+            if (q!="") { if (c==q) q=""; else arg=arg c; continue }
+            if (c=="\"" || c=="\047") { q=c; continue }
+            if (c ~ /[[:space:]]/) { if (length(arg)) print arg; arg=""; continue }
+            arg=arg c
+        }
+        if (q!="") exit 1
+        if (length(arg)) print arg
+    }')" || die "Unfinished quote in JAVA_ARGS."
 fi
 detect_minecraft_version
 select_java_version
@@ -512,7 +579,7 @@ case "$server_mem" in ''|*[!0-9]*) server_mem=0 ;; esac
 effective_xms_mb="$CFG_XMS_MB"; jvm_xmx_arg=""
 if [ "$server_mem" -gt 0 ]; then xmx_mb=$((server_mem * CFG_MEMORY_PERCENT / 100)); [ "$xmx_mb" -ge 64 ] || xmx_mb=64; if [ "$effective_xms_mb" -gt "$xmx_mb" ]; then effective_xms_mb="$xmx_mb"; fi; jvm_xmx_arg="-Xmx${xmx_mb}M"; memory_summary="Xms=${effective_xms_mb}M / Xmx=${xmx_mb}M (${CFG_MEMORY_PERCENT}% of ${server_mem}M allocation)"; else memory_summary="Xms=${effective_xms_mb}M / Xmx=JVM auto (Pterodactyl memory limit: Unlimited)"; fi
 printf '%s\n' "============================================================"
-log "Manager version  : 2.2.1"
+log "Manager version  : 2.2.2"
 log "Profile          : $PROFILE (${PROFILE_NAME})"
 log "Server type      : $DETECTED_SERVER_TYPE"
 log "Minecraft version: $DETECTED_MINECRAFT_VERSION"
@@ -527,6 +594,7 @@ else
 fi
 printf '%s\n' "============================================================"
 if is_true "${MULTI_DRY_RUN:-false}"; then log "Dry-run enabled; no files changed, backups created, Java downloaded or server executed."; exit 0; fi
+command -v bash >/dev/null || die "The Java yolk must provide bash for startup tracking."
 write_default_profile_config_if_missing "$PROFILE_DIR"
 handle_profile_switch_backup
 set_property "server-ip" "0.0.0.0" "server.properties"
@@ -538,7 +606,6 @@ export JAVA_HOME="$JAVA_HOME_SELECTED"
 export PATH="${JAVA_HOME_SELECTED}/bin:${PATH}"
 log "Using Java binary: $JAVA_BIN"
 "$JAVA_BIN" -version
-save_active_profile_state
 if [ "$DETECTED_LAUNCH_MODE" = "script" ]; then
     # HotSpot reads _JAVA_OPTIONS after script/argfile options, including Java 8.
     # Preserve unrelated inherited options; manager profile options take precedence.
@@ -550,6 +617,13 @@ if [ "$DETECTED_LAUNCH_MODE" = "script" ]; then
         export _JAVA_OPTIONS="${_JAVA_OPTIONS:+${_JAVA_OPTIONS} }$script_options"
         log "Script JVM settings are supplied through _JAVA_OPTIONS."
     fi
-    exec sh "./$CFG_SERVER_SCRIPT" nogui
+    launch_and_track "$CFG_SCRIPT_SHELL" "./$CFG_SERVER_SCRIPT" nogui
 fi
-exec "$JAVA_BIN" -Xms"${effective_xms_mb}"M ${jvm_xmx_arg} ${CFG_JAVA_ARGS} -Dterminal.jline=false -Dterminal.ansi=true -jar "$DETECTED_SERVER_JAR" nogui
+set -- "-Xms${effective_xms_mb}M"
+[ -z "$jvm_xmx_arg" ] || set -- "$@" "$jvm_xmx_arg"
+if [ -n "$jar_args" ]; then
+    while IFS= read -r arg; do set -- "$@" "$arg"; done <<ARGS
+$jar_args
+ARGS
+fi
+launch_and_track "$JAVA_BIN" "$@" -Dterminal.jline=false -Dterminal.ansi=true -jar "$DETECTED_SERVER_JAR" nogui

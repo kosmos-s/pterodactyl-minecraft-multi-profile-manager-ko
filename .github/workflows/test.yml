@@ -54,3 +54,20 @@ jobs:
           docker run --rm -v "$PWD:/workspace" -w /workspace \
             --entrypoint /bin/sh ghcr.io/pterodactyl/installers:alpine \
             -c 'apk add --no-cache nodejs && node --test tests/installer.test.cjs'
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [test, runtime-yolk, installer-alpine]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - name: Publish the tested Egg
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version="$(node -p "require('./package.json').version")"
+          test "$GITHUB_REF_NAME" = "v$version"
+          gh release create "$GITHUB_REF_NAME" --verify-tag --title "$GITHUB_REF_NAME" \
+            --notes-file "docs/releases/$GITHUB_REF_NAME.md" \
+            "egg/egg-minecraft-multi-profile-manager-$GITHUB_REF_NAME.json" src/profile-launcher.sh

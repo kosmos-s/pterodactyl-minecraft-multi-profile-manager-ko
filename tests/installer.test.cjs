@@ -14,6 +14,15 @@ function setup(t) {
 }
 function install(f,extra={}) {return shell(path.join(f.root,'installer.sh'),{...f.env,...extra});}
 function noFinalJar(f) {assert.equal(fs.existsSync(path.join(f.root,'servers','default','server.jar')),false);}
+test('script-only default survives reinstall and missing explicit JAR is reported',t=>{
+  const f=setup(t),dir=path.join(f.root,'servers','default'),cfg=path.join(dir,'profile.conf');
+  const old='MINECRAFT_VERSION=1.20.1\nLAUNCH_MODE=script\nSERVER_SCRIPT=start.sh\n';
+  write(cfg,old);write(path.join(dir,'start.sh'),'exit 0\n');
+  ok(install(f));noFinalJar(f);assert.equal(fs.readFileSync(cfg,'utf8'),old);
+  write(cfg,'LAUNCH_MODE=jar\nSERVER_JAR=server.jar\n');
+  write(path.join(dir,'fabric-installer.jar'),'installer');
+  const r=install(f);assert.notEqual(r.status,0);assert.match(r.output,/missing server.jar/);
+});
 test('interrupted download never becomes server.jar and temporary data is cleaned',t=>{
   const f=setup(t),r=install(f,{CURL_MODE:'partial'});
   assert.notEqual(r.status,0);noFinalJar(f);

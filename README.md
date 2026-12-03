@@ -1,4 +1,4 @@
-# Pterodactyl Minecraft Multi-Profile Manager v2.2.1
+# Pterodactyl Minecraft Multi-Profile Manager v2.2.2
 
 Pterodactyl 서버 **1개 + Primary Allocation 1개** 안에 여러 Minecraft 서버 폴더를 보관하고, 필요한 프로필 하나만 선택해서 실행하는 Egg입니다.
 
@@ -39,7 +39,7 @@ Pterodactyl 서버 **1개 + Primary Allocation 1개** 안에 여러 Minecraft �
 
 ## 설치
 
-1. Pterodactyl 관리자 페이지에서 Minecraft Nest에 `egg/egg-minecraft-multi-profile-manager-v2.2.1.json`을 Import합니다.
+1. Pterodactyl 관리자 페이지에서 Minecraft Nest에 `egg/egg-minecraft-multi-profile-manager-v2.2.2.json`을 Import합니다.
 2. 이 Egg로 새 서버를 생성합니다.
 3. Primary Allocation을 하나만 지정합니다. 예: `25565`
 4. Minecraft EULA에 동의하는 경우에만 `ACCEPT_EULA=true`로 설정합니다.
@@ -189,6 +189,8 @@ Forge/NeoForge의 `LAUNCH_MODE=script`에서는 기본 `SCRIPT_MEMORY_MODE=manag
 
 `_JAVA_OPTIONS`를 상속받은 Java는 stderr에 `Picked up _JAVA_OPTIONS`를 출력합니다. `java -version`의 첫 줄만 읽는 커스텀 스크립트는 버전 문장이 있는 줄을 찾도록 수정해야 합니다. 스크립트가 설치용 JVM도 실행한다면 같은 옵션이 전달됩니다. 이러한 스크립트의 자체 정책을 유지하려면 `SCRIPT_MEMORY_MODE=script`, 빈 `JAVA_ARGS`를 사용하세요. 환경 변수를 지우거나 Java 경로를 고정하는 스크립트는 별도 확인이 필요합니다.
 
+시작 스크립트의 Bash 선언은 자동 감지합니다. 필요한 경우 프로필에 `SERVER_SCRIPT_SHELL=bash` 또는 `SERVER_SCRIPT_SHELL=sh`를 지정할 수 있습니다. 런처는 Java 이미지의 Bash를 사용해 표준 시작 완료 메시지를 관찰합니다. 이 메시지를 출력하지 않는 커스텀 서버는 활성 프로필로 기록되지 않으므로 별도로 백업하세요.
+
 ## 자동 백업
 
 프로필을 전환하면 이전 프로필을 자동으로 백업할 수 있습니다.
@@ -220,17 +222,17 @@ mcs → default
 
 ## 수정판 적용과 다운로드 검증
 
-v2.2.1은 2026-10-28에 공개한 수정판입니다. 실행 시작 요약의 `Manager version : 2.2.1`로 적용 여부를 확인할 수 있습니다. 기존 v2.2.0 Egg 파일은 과거 릴리스 그대로 보관합니다.
+v2.2.2 변경 내역은 [릴리스 안내](docs/releases/v2.2.2.md)에서 확인하세요. 실행 시작 요약의 `Manager version : 2.2.2`로 적용 여부를 확인할 수 있습니다. 기존 v2.2.0 Egg 파일은 과거 릴리스 그대로 보관합니다.
 
-새 서버는 v2.2.1 Egg를 **Import**한 뒤 그 Egg로 생성합니다. Import는 새 Egg를 만들며 기존 서버의 Egg 연결이나 설치된 런처를 바꾸지 않습니다.
+새 서버는 v2.2.2 Egg를 **Import**한 뒤 그 Egg로 생성합니다. Import는 새 Egg를 만들며 기존 서버의 Egg 연결이나 설치된 런처를 바꾸지 않습니다.
 
-기존 서버의 정식 업데이트 경로는 서버를 완전히 정지하고 전체 백업 → 현재 서버에 연결된 Egg의 **Update Egg**에서 v2.2.1 JSON 적용 → 해당 서버 **Reinstall**입니다. 갱신된 Egg를 사용해야 새 설치기가 실행됩니다. 새 Egg를 Import하는 방식을 택한다면 먼저 서버의 Egg 연결을 새 Egg로 변경해야 합니다.
+기존 서버의 정식 업데이트 경로는 서버를 완전히 정지하고 전체 백업 → 현재 서버에 연결된 Egg의 **Update Egg**에서 v2.2.2 JSON 적용 → 해당 서버 **Reinstall**입니다. 갱신된 Egg를 사용해야 새 설치기가 실행됩니다. 새 Egg를 Import하는 방식을 택한다면 먼저 서버의 Egg 연결을 새 Egg로 변경해야 합니다.
 
-이 설치기의 재설치는 `profile-launcher.sh`와 `profile.conf.example`을 덮어씁니다. 기존 프로필 폴더, 기존 JAR, `profile.conf`, `server.properties`는 보존합니다. `servers/default` 루트에 JAR이 없다면 초기 Paper를 다운로드하므로, 재설치 전에 이 조건도 확인하세요. 관리자 전용 `DL_SHA256` 변수가 갱신된 Egg에 있는지 확인합니다.
+이 설치기의 재설치는 `profile-launcher.sh`와 `profile.conf.example`을 덮어씁니다. 기존 프로필 폴더, 기존 JAR, `profile.conf`, `server.properties`는 보존합니다. `servers/default` 폴더가 비어 있으면 초기 Paper를 다운로드하므로, 재설치 전에 이 조건도 확인하세요. 관리자 전용 `DL_SHA256` 변수가 갱신된 Egg에 있는지 확인합니다.
 
 런처만 교체하려면 정지·백업 후 `src/profile-launcher.sh`를 `/home/container/profile-launcher.sh`에 업로드할 수 있습니다. 이 경로는 Egg와 설치기를 갱신하지 않습니다. Windows 편집기로 저장할 때 UTF-8, **LF 줄바꿈**을 유지하세요.
 
-v2.2.1은 모호한 캐시 버전 중 최신을 임의로 선택하지 않습니다. 이전에 실행되던 프로필도 여러 버전이 남아 있으면 중단될 수 있으니, 진단 결과를 확인하고 `MINECRAFT_VERSION`을 지정하세요.
+v2.2.2은 모호한 캐시 버전 중 최신을 임의로 선택하지 않습니다. 이전에 실행되던 프로필도 여러 버전이 남아 있으면 중단될 수 있으니, 진단 결과를 확인하고 `MINECRAFT_VERSION`을 지정하세요.
 
 기존 `profile.conf`의 `BACKUP_ON_SWITCH`와 `BACKUP_KEEP`을 전역 설정에 맡기려면 해당 줄을 주석 처리하거나 제거하세요.
 
@@ -271,7 +273,7 @@ PowerShell의 `sftp`/`scp`도 사용할 수 있지만, 서버 파일을 자주 �
 
 ## 실제 Pterodactyl 환경 테스트
 
-기존 v2.2.0 릴리스에서 실제 환경으로 확인한 항목입니다. v2.2.1 수정 사항은 자동 검사와 별도로 실제 Pterodactyl 재검증이 필요합니다.
+기존 v2.2.0 릴리스에서 실제 환경으로 확인한 항목입니다. v2.2.2 수정 사항은 자동 검사와 별도로 실제 Pterodactyl 재검증이 필요합니다.
 
 - 최종 Egg 신규 실행
 - `Memory=0` Unlimited 처리

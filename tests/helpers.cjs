@@ -24,7 +24,8 @@ function fixture(t) {
   if (process.platform === 'win32') {
     // Windows execution is not controlled by POSIX permission bits.
     write(path.join(bin,'chmod'), '#!/bin/sh\nexit 0\n');
-    write(path.join(bin,'unzip'), '#!/bin/sh\ncase "$1" in -v) printf "Info-ZIP compatible Windows test adapter\\n" ;; -p) shift; exec tar -xOf "$@" ;; -tq) exec tar -xOf "$2" >/dev/null ;; *) exit 2 ;; esac\n');
+    const bsdtar = quote(posix(path.join(process.env.SystemRoot, 'System32', 'tar.exe')));
+    write(path.join(bin,'unzip'), '#!/bin/sh\ncase "$1" in -v) printf "Info-ZIP compatible Windows test adapter\\n" ;; -p) shift; exec '+bsdtar+' -xOf "$@" ;; -tq) exec '+bsdtar+' -xOf "$2" >/dev/null ;; *) exit 2 ;; esac\n');
     write(path.join(bin,'sha256sum'), '#!/bin/sh\nexec ' + quote(posix(process.execPath)) + ' ' + quote(posix(path.join(__dirname,'sha256.cjs'))) + ' "$@"\n');
   }
   return {root,bin,installer};

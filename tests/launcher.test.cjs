@@ -1,6 +1,50 @@
 const {test}=require('node:test');
 const {fs,path,assert,write,fixture,run,profile,java,snapshot,zip,ok}=require('./helpers.cjs');
 
+test('mixed server families require explicit selection',t=>{
+  const f=fixture(t),dir=profile(f,'test','SERVER_TYPE=auto\nSERVER_JAR=auto\n','paper.jar');
+  write(path.join(dir,'fabric-server-launch.jar'),'fabric');
+  const r=run(f);assert.notEqual(r.status,0);assert.match(r.output,/Multiple possible/);
+});
+
+test('script Forge coordinates outrank stale Minecraft logs',t=>{
+  const f=fixture(t),dir=profile(f,'test','SERVER_TYPE=forge\nLAUNCH_MODE=script\nMINECRAFT_VERSION=auto\nJAVA_VERSION=auto\n');
+  write(path.join(dir,'run.sh'),'#!/bin/sh\njava @libraries/net/minecraftforge/forge/1.20.1-47.4.4/unix_args.txt\n');
+  write(path.join(dir,'logs/latest.log'),'Starting minecraft server version 1.21.1\n');
+  const r=run(f);ok(r);assert.match(r.output,/Java\s+: 17\b/);
+});
+
+test('system Java with a leading options notice is reused',t=>{
+  const f=fixture(t);profile(f);
+  write(path.join(f.bin,'java'),'#!/bin/sh\nprintf \'NOTE: Picked up JDK_JAVA_OPTIONS\\nopenjdk version "21.0.1"\\n\' >&2\n');
+  write(path.join(f.bin,'curl'),'#!/bin/sh\nexit 1\n');
+  const r=run(f,'test',{MULTI_DRY_RUN:'false'});ok(r);assert.doesNotMatch(r.output,/Downloading Eclipse/);
+});
+
+test('failed Bash startup retries preserve backups until a ready launch',t=>{
+  const f=fixture(t),dir=profile(f,'test','LAUNCH_MODE=script\nSERVER_SCRIPT=start.sh\n');
+  const state=path.join(f.root,'.multi-profile-state');
+  profile(f,'old');java(f);
+  write(path.join(state,'last_profile'),'old\n');
+  const script=path.join(dir,'start.sh');
+  write(script,'#!/usr/bin/env bash\nvalues=(one two)\nexit 2\n');
+  const launch=()=>run(f,'test',{MULTI_DRY_RUN:'false'});
+  for(let i=0;i<2;i++) assert.equal(launch().status,2);
+  assert.equal(fs.readFileSync(path.join(state,'last_profile'),'utf8').trim(),'old');
+  assert.equal(fs.readdirSync(path.join(f.root,'profile-backups','old')).length,1);
+  write(script,'#!/usr/bin/env bash\nvalues=(one two)\nprintf "Done (1s)! For help, type help\\n"\n');
+  ok(launch());
+  assert.equal(fs.readFileSync(path.join(state,'last_profile'),'utf8').trim(),'test');
+});
+
+test('jar options preserve spaces and property updates preserve the final line',t=>{
+  const f=fixture(t),dir=profile(f,'test','JAVA_ARGS=-Dlabel="two words"\n');java(f);
+  const props=path.join(dir,'server.properties');write(props,'motd=Valley');
+  const r=run(f,'test',{MULTI_DRY_RUN:'false'});ok(r);
+  assert.match(r.output,/ARG:<-Dlabel=two words>/);
+  assert.match(fs.readFileSync(props,'utf8'),/^motd=Valley\nserver-ip=/);
+});
+
 for(const [name,jar] of [['Fabric','fabric-server-launch.jar'],['Paperclip','paperclip.jar']]) {
   test('one '+name+' JAR is not counted twice',t=>{
     const f=fixture(t);
@@ -27,8 +71,9 @@ test('generated profiles inherit the global backup retention count',t=>{
   const f=fixture(t),dir=path.join(f.root,'servers','old');
   write(path.join(dir,'paper-1.21.1.jar'),'placeholder');java(f);
   ok(run(f,'old',{MULTI_DRY_RUN:'false',BACKUP_KEEP:'2'}));
-  for(const name of ['a','b','c']) write(path.join(f.root,'profile-backups','old',name+'.tar.gz'),name);
+  for(const name of ['old-20260101-000000-1-switch','old-20260102-000000-1-switch','old-20260103-000000-1-switch']) write(path.join(f.root,'profile-backups','old',name+'.tar.gz'),name);
   profile(f,'next');
+  write(path.join(f.root,'.multi-profile-state','last_profile'),'old\n');
   ok(run(f,'next',{MULTI_DRY_RUN:'false',BACKUP_KEEP:'2'}));
   assert.equal(fs.readdirSync(path.join(f.root,'profile-backups','old')).length,2);
 });
@@ -40,7 +85,7 @@ test('explicit backup override wins over the global setting',t=>{
   write(path.join(f.root,'profile-backups','old','previous.tar.gz'),'old');
   ok(run(f,'next',{MULTI_DRY_RUN:'false',AUTO_BACKUP_ON_SWITCH:'false'}));
   const backups=fs.readdirSync(path.join(f.root,'profile-backups','old'));
-  assert.equal(backups.length,1);assert.notEqual(backups[0],'previous.tar.gz');
+  assert.equal(backups.length,2);assert.ok(backups.includes('previous.tar.gz'));
 });
 test('dry-run never modifies configuration, backups, EULA or active state',t=>{
   const f=fixture(t);
