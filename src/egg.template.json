@@ -1,11 +1,11 @@
 {
-  "_comment": "Pterodactyl Minecraft Multi-Profile Manager v2.2.2. Reliability fixes with JDK metadata fallback, script JVM argument normalization and CRC-verified initial downloads. Live Minecraft acceptance remains separate.",
+  "_comment": "Pterodactyl Minecraft Multi-Profile Manager v2.2.3. Profile config generation, ServerPackCreator detection, preflight diagnostics and switch backup status.",
   "meta": {
     "version": "PTDL_v2",
     "update_url": null
   },
   "exported_at": "2026-08-22T17:30:00+09:00",
-  "name": "Minecraft Multi-Profile Manager v2.2.2",
+  "name": "Minecraft Multi-Profile Manager v2.2.3",
   "author": "local@example.com",
   "description": "Store many Minecraft servers under /home/container/servers and run exactly one at a time on a single Pterodactyl allocation. Supports Unicode profile names, profile.conf overrides, server/Minecraft version detection, automatic Java runtime selection and caching, safe profile validation, Primary Allocation port enforcement, and per-profile switch backups.",
   "features": [

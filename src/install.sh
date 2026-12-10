@@ -4,7 +4,7 @@ set -eu
 ROOT="/mnt/server"
 PROFILE_ROOT="${ROOT}/servers"
 DEFAULT_DIR="${PROFILE_ROOT}/default"
-USER_AGENT="Pterodactyl-Multi-Profile/2.2.2 (https://github.com/kosmos-s/pterodactyl-minecraft-multi-profile-manager-ko)"
+USER_AGENT="Pterodactyl-Multi-Profile/2.2.3 (https://github.com/kosmos-s/pterodactyl-minecraft-multi-profile-manager-ko)"
 
 mkdir -p "$DEFAULT_DIR" "${ROOT}/profile-backups" "${ROOT}/.multi-profile-state" "${ROOT}/.multijava"
 
@@ -20,7 +20,8 @@ MINECRAFT_VERSION=auto
 JAVA_VERSION=auto
 LAUNCH_MODE=auto
 SERVER_JAR=auto
-SERVER_SCRIPT=run.sh
+SERVER_SCRIPT=auto
+SERVER_SCRIPT_SHELL=auto
 JAVA_ARGS=
 XMS_MB=128
 MEMORY_PERCENT=95
@@ -144,6 +145,6 @@ enable-query=false
 PROPERTIES
 fi
 
-echo "[Installer] Multi-Profile Manager v2.2.2 installed."
+echo "[Installer] Multi-Profile Manager v2.2.3 installed."
 echo "[Installer] Default profile: /home/container/servers/default"
 echo "[Installer] Change only SERVER_PROFILE in Startup to switch profiles."
